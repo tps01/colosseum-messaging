@@ -140,3 +140,57 @@ def test_zmq_sim_times_out_on_only_nonmatching_topics() -> None:
     pub.send("nope", topic="unrelated")
     with pytest.raises(TimeoutError):
         sub.receive(timeout=0.2)
+
+
+def test_mqtt_subscribe_failure_clears_cached_unsubscribed_topic() -> None:
+    import queue
+
+    import paho.mqtt.client as mqtt
+
+    class _FakePaho:
+        def __init__(self, *, error_on: set[str] | None = None, raise_on: set[str] | None = None) -> None:
+            self.calls: list[tuple[str, str]] = []
+            self.error_on = error_on or set()
+            self.raise_on = raise_on or set()
+
+        def subscribe(self, topic: str) -> tuple[int, int]:
+            self.calls.append(("subscribe", topic))
+            if topic in self.raise_on:
+                raise OSError("broker reset")
+            rc = mqtt.MQTT_ERR_NO_CONN if topic in self.error_on else mqtt.MQTT_ERR_SUCCESS
+            return (rc, len(self.calls))
+
+        def unsubscribe(self, topic: str) -> tuple[int, int]:
+            self.calls.append(("unsubscribe", topic))
+            return (mqtt.MQTT_ERR_SUCCESS, len(self.calls))
+
+    for mode in ("error_code", "exception"):
+        paho = _FakePaho(
+            error_on={"new"} if mode == "error_code" else None,
+            raise_on={"new"} if mode == "exception" else None,
+        )
+        client = MqttClientWrapper.__new__(MqttClientWrapper)
+        client._sim = False
+        client._topic = "old"
+        client._mailbox_token = None
+        client._client = paho  # type: ignore[assignment]
+        client._incoming = queue.Queue()
+        client._subscribed_topic = None
+        client._listen_pump = None  # type: ignore[assignment]
+        client._send_pump = None  # type: ignore[assignment]
+
+        client._ensure_subscribed("old")
+        assert client._subscribed_topic == "old"
+
+        with pytest.raises((RuntimeError, OSError)):
+            client._ensure_subscribed("new")
+        assert client._subscribed_topic is None
+
+        client._incoming.put(("old", "ok"))
+        assert client._receive(timeout=0.2, topic="old") == {"topic": "old", "payload": "ok"}
+        assert paho.calls == [
+            ("subscribe", "old"),
+            ("unsubscribe", "old"),
+            ("subscribe", "new"),
+            ("subscribe", "old"),
+        ]
