@@ -129,6 +129,7 @@ class MqttClientWrapper:
             return
         if self._subscribed_topic is not None:
             self._client.unsubscribe(self._subscribed_topic)
+            self._subscribed_topic = None
         result, _mid = self._client.subscribe(subscribe_topic)
         if result != mqtt.MQTT_ERR_SUCCESS:
             raise RuntimeError(f"MQTT subscribe failed with rc={result}")
