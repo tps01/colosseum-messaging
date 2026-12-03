@@ -3,10 +3,10 @@ Messaging workflows
 
 Choose a workflow according to the endpoint you need:
 
-* :doc:`http`: requests, response checks, and transport errors.
-* :doc:`pubsub`: Redis, ZMQ, MQTT, continuous capture, and subscription readiness.
-* :doc:`ssh`: host keys, connection setup, commands, and background collection.
-* :doc:`transfers`: SFTP/SCP selection and saved-file evidence.
+* :doc:`/api/http`: requests, response checks, and transport errors.
+* :ref:`messaging-delivery-readiness`: Redis, ZMQ, MQTT, continuous capture, and subscription readiness.
+* :doc:`/api/ssh`: host keys, connection setup, commands, and background collection.
+* :doc:`/api/scp`: SFTP/SCP selection and saved-file evidence.
 
 Offline smoke
 -------------
@@ -49,3 +49,83 @@ Optional behavior follows :doc:`api_conventions`. Normal CLI runs save
 response evidence in ``execution.sqlite`` and failures in ``summary.txt``.
 Downloads and SSH background stdout/stderr files are additional artifacts.
 Contributor-only pump details are in :doc:`development`.
+
+Continuous pub/sub
+------------------
+
+``listen`` leaves a subscriber thread running. Each message it takes off the
+socket is a ``messaging`` measurement, command ``zmq.listen``, ``mqtt.listen``,
+or ``redis.listen``, with value ``{"topic", "payload"}``. ``fail_pattern``
+sets that row to ``FAIL`` when the payload matches and ``PASS`` otherwise.
+``stop_listen`` joins the thread and drains the write queue. ``verify_listen``
+reads those rows: ``max_silence_s`` is the longest gap between stored
+timestamps after the first message, and ``min_received`` requires that many
+device rows. One-shot ``send`` / ``receive`` / ``verify_payload_match`` remain
+the calls for a single message.
+
+.. _messaging-delivery-readiness:
+
+Establish readiness before testing delivery
+-------------------------------------------
+
+MQTT's ``listen`` starts a worker; its return is not a SUBACK barrier. With a live broker configured as in
+:ref:`mqtt-subscription`, use a probe topic included by the listener,
+confirm a probe was received, and only then stimulate the DUT::
+
+   import time
+   from threading import Event
+
+   ready = Event()
+   def on_probe(message):
+       if message["payload"] == "probe":
+           ready.set()
+
+   col.messaging.mqtt.listen(mqtt_id=1, key="mqtt_ready", topic="docs/ready", on_message=on_probe)
+   try:
+       deadline = time.monotonic() + 5.0
+       while True:
+           col.messaging.mqtt.publish(mqtt_id=1, topic="docs/ready", payload="probe")
+           if ready.wait(0.1):
+               break
+           if time.monotonic() >= deadline:
+               raise TimeoutError("MQTT subscription did not receive a readiness probe")
+       # The subscription is now demonstrated ready for this topic.
+       # Trigger the DUT and check its messages under a separate evidence key.
+   finally:
+       col.messaging.mqtt.stop_listen(mqtt_id=1, key="mqtt_ready")
+
+This is a live-fixture recipe, not a simulated guarantee of broker timing.
+Do not count probe traffic as DUT acceptance evidence. For a real DUT listener,
+use a separate readiness topic/connection or distinguish probe payloads.
+
+For ZMQ, configure the PUB/SUB rows in :ref:`zmq-subscription`. In another procedure with ``time``
+and ``Event`` imported, demonstrate the subscription before a one-shot stimulus::
+
+   ready = Event()
+   def on_probe(message):
+       if message["payload"] == "ready-probe":
+           ready.set()
+
+   col.messaging.zmq.listen(zmq_id=2, key="zmq_ready", on_message=on_probe)
+   col.messaging.zmq.start_sender(zmq_id=1)
+   try:
+       deadline = time.monotonic() + 5.0
+       while True:
+           col.messaging.zmq.enqueue(zmq_id=1, topic="events", payload="ready-probe")
+           if ready.wait(0.1):
+               break
+           if time.monotonic() >= deadline:
+               raise TimeoutError("ZMQ subscription did not receive a readiness probe")
+       # Only now trigger the one-shot stimulus under test.
+   finally:
+       col.messaging.zmq.stop_sender(zmq_id=1)
+       col.messaging.zmq.stop_listen(zmq_id=2, key="zmq_ready")
+
+The sender owns the PUB socket and the listener owns the SUB socket. A fixed
+sleep is not proof of subscription propagation. Exclude readiness probes from
+DUT acceptance evidence and use distinct keys for later acquisitions.
+
+An external fixture that reports MQTT SUBACK or ZMQ subscription readiness can
+provide a stronger barrier. Redis similarly needs an established subscription
+before a one-shot publication. See :doc:`/api/mqtt`, :doc:`/api/zmq`,
+:doc:`/api/redis`, and :doc:`/config_reference` for exact call arguments.
