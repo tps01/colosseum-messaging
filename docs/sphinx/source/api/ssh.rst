@@ -1,5 +1,7 @@
+.. _messaging-ssh-usage:
+
 SSH connection and execution
-============================
+----------------------------
 
 The same ``messaging.ssh`` row serves SSH, SFTP and SCP; there is no separate
 ``messaging.scp`` table. For a live lab host::
@@ -95,8 +97,7 @@ Otherwise the script is sent over stdin. Do not assume bare inline scripts get
 POSIX shell semantics on Windows.
 
 
-See :doc:`/api/ssh` for ``start`` / ``collect`` and their recorded evidence,
-:doc:`transfers` for SFTP/SCP, and :doc:`/config_reference` for connection keys.
+See :ref:`sftp-transfers` for SFTP and :doc:`/config_reference` for connection keys.
 The ``timeout`` in TOML bounds connection phases; the call's ``timeout=``
 bounds command execution or collection. A completed nonzero exit requires an
 explicit ``verify_exit`` check to fail acceptance.
@@ -104,7 +105,7 @@ explicit ``verify_exit`` check to fail acceptance.
 .. _ssh-jump-host:
 
 Connect through a jump host
----------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Add the jump host's settings to the endpoint's SSH row.
 
@@ -148,7 +149,7 @@ Connect to the endpoint with ``ssh_id=2``. Colosseum reads the jump host's
 credentials from row 1 and opens a single hop to the endpoint.
 
 Discover SSH hosts from ARP
----------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 In a CLI-managed ``main``, populate the active SSH configuration from ARP
 traffic on the Linux or Windows host running Colosseum::
@@ -181,3 +182,47 @@ The generated rows replace the active ``messaging.ssh`` section and are
 immediately available to SSH, SFTP and SCP. The local username is used when
 ``username`` is omitted. If the listener observes no eligible sender, it
 raises ``ConfigError`` before applying any config changes.
+
+.. _sftp-transfers:
+
+SFTP transfers and evidence
+---------------------------
+
+Prepare a local ``settings.json`` and a writable remote scratch directory before
+using this live SFTP fragment::
+
+   col.messaging.ssh.mkdir(ssh_id=1, path="/tmp/colosseum-example")
+   col.messaging.ssh.put(ssh_id=1, local="settings.json", remote="/tmp/colosseum-example/settings.json")
+   col.messaging.ssh.listdir(ssh_id=1, path="/tmp/colosseum-example", key="files")
+   col.messaging.ssh.get(ssh_id=1, remote="/tmp/colosseum-example/*.json", local="sftp", newest=1, key="download")
+   col.messaging.ssh.remove(ssh_id=1, path="/tmp/colosseum-example/settings.json")
+
+
+Uploads use local files. Downloads save paths under the run output directory
+and record the path list as measurement evidence. ``listdir`` records names.
+
+``recursive=True`` descends directories; ``max_depth`` bounds descent.
+``newest`` / ``oldest`` select by remote modification time and are mutually
+exclusive. Globs are resolved by the plugin, not a remote shell. A glob matches
+file basenames throughout the selected tree and does not filter directory
+names. Windows drive paths are accepted and matching is platform-aware. This
+is selection of files, not a guarantee that a producer has finished writing
+them.
+
+Verification-only reuses recorded responses/results for row-based verifiers.
+It does not contact a server to repeat skipped acquisitions, download missing
+files, or recover background jobs. Keep downloaded files accessible if later
+checks read their contents.
+
+
+See :doc:`/api/scp` for the SCP alternative and :doc:`/config_reference` for SSH settings.
+
+Connection retries and timeouts
+-------------------------------
+
+SSH connection setup defaults to three total attempts with a 10-second
+timeout per connection phase. Pass ``retries=`` to SSH operations to
+override the attempt count (``0`` or ``1`` makes one attempt). The SSH
+config row’s ``timeout`` overrides the connection timeout; command
+``timeout=`` is independent. Only connection setup is retried; remote
+operations are never replayed.

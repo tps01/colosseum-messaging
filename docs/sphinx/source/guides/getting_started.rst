@@ -54,5 +54,5 @@ Framework docs: `core hub <https://tps01.github.io/colosseum-core/>`__.
 
 Expected: exit 0 with a PASS HTTP status check. Adding the SSH calls records
 stdout and execution-result measurements and their checks. These are simulated
-responses, not live authentication or network tests. See :doc:`http`,
-:doc:`pubsub`, :doc:`ssh`, and :doc:`transfers` for live workflows.
+responses, not live authentication or network tests. See :doc:`/api/http`,
+:ref:`messaging-delivery-readiness`, :doc:`/api/ssh`, and :ref:`sftp-transfers` for live workflows.
