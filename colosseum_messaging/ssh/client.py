@@ -293,8 +293,17 @@ class SSHClientWrapper:
         try:
             self._apply_host_key_policy(client, known_hosts=config.get("known_hosts"), auth="auto")
             client.connect(**connect_kwargs)
-        except BaseException:
+        except BaseException as exc:
             client.close()
+            if isinstance(exc, paramiko.BadHostKeyException):
+                path = config.get("known_hosts") or Path.home() / ".ssh" / "known_hosts"
+                _logger.error(
+                    "SSH host key changed for %s:%s (known_hosts: %s). "
+                    "Verify the server fingerprint through a trusted channel before updating that entry.",
+                    connect_kwargs["hostname"],
+                    connect_kwargs["port"],
+                    path,
+                )
             raise
         _logger.debug(
             "SSH connected to %s:%s as %s",
