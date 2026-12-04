@@ -11,6 +11,7 @@ from colosseum.config.loader import ConfigError
 from colosseum.context import init_context
 from colosseum_messaging.connections import get_ssh_client
 from colosseum_messaging.ssh import api
+from colosseum_messaging.ssh import client as ssh_client
 from colosseum_messaging.ssh.client import SSHClientWrapper, _HostKeyError
 
 CONFIG = {"host": "bench.example", "username": "user", "password": "secret"}
@@ -20,6 +21,33 @@ JUMP = {
     "jump_password": "jump-secret",
     "jump_port": 2222,
 }
+
+
+@pytest.mark.parametrize("jump", [False, True])
+def test_changed_key_reports_the_rejected_hop(tmp_path, clients, monkeypatch, jump):
+    known_hosts = tmp_path / "known_hosts"
+    known_hosts.write_text("existing record", encoding="utf-8")
+    config = {**CONFIG, "port": 2022, "known_hosts": str(known_hosts)}
+    host, port = "bench.example", 2022
+    if jump:
+        config.update(JUMP, jump_known_hosts=str(known_hosts))
+        host, port = "jump.example", 2222
+    failure = paramiko.BadHostKeyException(host, Mock(), Mock())
+    created, outcomes = clients
+    outcomes.append(failure)
+    report = Mock()
+    monkeypatch.setattr(ssh_client._logger, "error", report)
+
+    with pytest.raises(paramiko.BadHostKeyException) as caught:
+        SSHClientWrapper(config)
+    assert caught.value is failure
+    message, *values = report.call_args.args
+    assert f"{host}:{port}" in message % tuple(values)
+    assert str(known_hosts) in message % tuple(values)
+    assert "Verify the server fingerprint" in message
+    assert len(created) == 1
+    created[0].close.assert_called_once()
+    assert known_hosts.read_text(encoding="utf-8") == "existing record"
 
 
 @pytest.fixture

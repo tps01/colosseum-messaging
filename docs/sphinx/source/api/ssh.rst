@@ -31,6 +31,9 @@ when ``known_hosts`` names a file, new keys are saved there (the file and its
 parent directories are created when needed). Without an explicit
 file, newly accepted keys are kept for the connection's lifetime. Existing
 known keys are checked against the server's key.
+If a key changes, the connection fails. Verify the replacement fingerprint
+through a trusted channel before updating that host's entry in the configured
+``known_hosts`` file (or ``~/.ssh/known_hosts`` by default).
 
 ``key_filename`` selects key authentication; otherwise a configured ``password``
 disables agent/key discovery. Without either, Paramiko's normal agent/key lookup
