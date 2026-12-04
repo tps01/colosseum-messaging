@@ -61,15 +61,53 @@ class _HostKeyStore(Protocol):
     def check(self, hostname: str, key: paramiko.PKey) -> bool: ...
 
 
-def _store_trusts_key(
-    store: _HostKeyStore,
+def _known_host_key_status(
+    client: paramiko.SSHClient,
     host_id: str,
     key: paramiko.PKey,
 ) -> bool | None:
-    """Return True/False when ``host_id`` is present, or None when it is absent."""
-    if store.lookup(host_id) is None:
-        return None
-    return bool(store.check(host_id, key))
+    """Return True for a match, False for a mismatch, or None for a new host."""
+    system_keys: _HostKeyStore | None = getattr(client, "_system_host_keys", None)
+    stores = (system_keys, client.get_host_keys())
+    known = False
+    for store in stores:
+        if store is not None and store.lookup(host_id) is not None:
+            known = True
+            if store.check(host_id, key):
+                return True
+    return False if known else None
+
+
+def _load_host_keys(client: paramiko.SSHClient, path: Path | None) -> None:
+    if path is None:
+        client.load_system_host_keys()
+    else:
+        client.load_host_keys(str(path))
+
+
+class _AutoHostKeyPolicy(paramiko.AutoAddPolicy):
+    def __init__(self, known_hosts: Path | None) -> None:
+        self.known_hosts = known_hosts
+
+    def missing_host_key(
+        self, client: paramiko.SSHClient, hostname: str, key: paramiko.PKey,
+    ) -> None:
+        # Load after Paramiko dispatches to the policy so a stale key cannot
+        # trigger its built-in mismatch rejection before we can handle it.
+        path = self.known_hosts
+        if path is not None and not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch(exist_ok=True)
+        _load_host_keys(client, path)
+        status = _known_host_key_status(client, hostname, key)
+        if status is None:
+            super().missing_host_key(client, hostname, key)
+        elif status is False:
+            _logger.warning(
+                'SSH host key changed for %s (known_hosts: %s). Continuing with auth="auto".',
+                hostname,
+                path if path is not None else Path.home() / ".ssh" / "known_hosts",
+            )
 
 
 def _quote_remote_path(path: str, *, windows: bool) -> str:
@@ -158,42 +196,15 @@ class SSHClientWrapper:
     def is_sim(self) -> bool:
         return self._sim
 
-    @staticmethod
-    def _apply_host_key_policy(client: paramiko.SSHClient, *, known_hosts: object, auth: str) -> None:
-        if known_hosts:
-            path = Path(str(known_hosts))
-            if auth == "auto" and not path.exists():
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.touch(exist_ok=True)
-            client.load_host_keys(str(path))
-        else:
-            client.load_system_host_keys()
-        if auth == "auto":
-            # Auto mode accepts first-seen server keys without manual enrollment.
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # nosec B507
-        else:
-            client.set_missing_host_key_policy(_RejectPolicy())
-
     def _require_known_host_key(self, hostname: str, port: int, key: paramiko.PKey) -> None:
         checker = paramiko.SSHClient()
-        self._apply_host_key_policy(checker, known_hosts=self._config.get("known_hosts"), auth=self._auth)
+        known_hosts = self._config.get("known_hosts")
+        _load_host_keys(checker, Path(str(known_hosts)) if known_hosts else None)
         host_id = hostname if port == 22 else f"[{hostname}]:{port}"
-        # load_system_host_keys fills a separate store from get_host_keys().
-        stores = (
-            getattr(checker, "_system_host_keys", None),
-            checker.get_host_keys(),
-        )
-        known = False
-        for store in stores:
-            if store is None:
-                continue
-            trusted = _store_trusts_key(store, host_id, key)
-            if trusted is None:
-                continue
-            known = True
-            if trusted:
-                return
-        if known:
+        status = _known_host_key_status(checker, host_id, key)
+        if status is True:
+            return
+        if status is False:
             raise _HostKeyError(
                 f"SSH host key for {host_id} does not match known_hosts",
             )
@@ -291,19 +302,13 @@ class SSHClientWrapper:
             connect_kwargs["look_for_keys"] = False
         client = paramiko.SSHClient()
         try:
-            self._apply_host_key_policy(client, known_hosts=config.get("known_hosts"), auth="auto")
+            known_hosts = config.get("known_hosts")
+            client.set_missing_host_key_policy(
+                _AutoHostKeyPolicy(Path(str(known_hosts)) if known_hosts else None),
+            )
             client.connect(**connect_kwargs)
-        except BaseException as exc:
+        except BaseException:
             client.close()
-            if isinstance(exc, paramiko.BadHostKeyException):
-                path = config.get("known_hosts") or Path.home() / ".ssh" / "known_hosts"
-                _logger.error(
-                    "SSH host key changed for %s:%s (known_hosts: %s). "
-                    "Verify the server fingerprint through a trusted channel before updating that entry.",
-                    connect_kwargs["hostname"],
-                    connect_kwargs["port"],
-                    path,
-                )
             raise
         _logger.debug(
             "SSH connected to %s:%s as %s",
@@ -331,7 +336,9 @@ class SSHClientWrapper:
             self._require_known_host_key(hostname, port, remote_key)
             transport.auth_none(username)
             client = paramiko.SSHClient()
-            self._apply_host_key_policy(client, known_hosts=self._config.get("known_hosts"), auth=self._auth)
+            known_hosts = self._config.get("known_hosts")
+            _load_host_keys(client, Path(str(known_hosts)) if known_hosts else None)
+            client.set_missing_host_key_policy(_RejectPolicy())
             transport_attr = "_transport"
             setattr(client, transport_attr, transport)
             self._client = client

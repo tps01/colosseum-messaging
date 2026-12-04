@@ -18,22 +18,16 @@ The same ``messaging.ssh`` row serves SSH, SFTP and SCP; there is no separate
 
 .. warning::
 
-   ``auth="auto"`` accepts previously unseen SSH host keys. A ``known_hosts``
-   file is not an enrollment barrier in this mode: unknown keys are added.
-   Pre-enroll the expected key through a trusted channel when server identity
-   must be checked on the first connection. The plugin does not currently offer
-   a strict-key policy with ordinary password/key authentication; ``auth="none"``
-   rejects unknown keys but also requires the server's none-auth support.
+   ``auth="auto"`` accepts any presented host key, so use it on a trusted
+   bench network where you control the endpoint. ``auth="none"`` requires a
+   matching key in ``known_hosts`` and a server that supports none-auth.
 
-``auth="auto"`` (the default) connects to both known and first-seen hosts.
-It uses Paramiko's ``AutoAddPolicy`` to accept new host keys automatically;
-when ``known_hosts`` names a file, new keys are saved there (the file and its
-parent directories are created when needed). Without an explicit
-file, newly accepted keys are kept for the connection's lifetime. Existing
-known keys are checked against the server's key.
-If a key changes, the connection fails. Verify the replacement fingerprint
-through a trusted channel before updating that host's entry in the configured
-``known_hosts`` file (or ``~/.ssh/known_hosts`` by default).
+``auth="auto"`` (the default) accepts new and changed host keys. When
+``known_hosts`` names a file, keys for new hosts are saved there. The file
+and its parent directories are created when needed. If a key changes,
+Colosseum logs a warning, leaves the saved key intact, and proceeds to
+authentication. With no explicit file, it compares against the system host
+keys and keeps new keys for the connection's lifetime.
 
 ``key_filename`` selects key authentication; otherwise a configured ``password``
 disables agent/key discovery. Without either, Paramiko's normal agent/key lookup
@@ -51,8 +45,8 @@ seconds; DNS and successive handshake phases can add time. Explicit row timeouts
 are preserved. API ``timeout=`` continues to control command execution or job
 collection independently.
 
-Only connection establishment is retried. Authentication rejection, mismatched
-known keys, untrusted keys in ``auth="none"`` mode, and invalid local
+Only connection establishment is retried. Authentication rejection, untrusted
+or mismatched keys in ``auth="none"`` mode, and invalid local
 files/configuration fail immediately. Failed clients
 are closed; successful clients are cached. A later call reuses the cached client
 without reconnecting. Commands and file transfers are never replayed after an
