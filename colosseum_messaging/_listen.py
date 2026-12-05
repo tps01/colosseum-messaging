@@ -175,9 +175,15 @@ def _max_gap_s(rows: list[MeasurementRow]) -> float:
 
 
 def _latest_payload(rows: list[MeasurementRow]) -> str:
+    """Return the newest device payload in database order.
+
+    ``list_measurements`` returns rows ``ORDER BY id ASC``. Restarting a
+    listener under the same key can reuse ``row_index`` values, so the last
+    row in that order is the latest device message.
+    """
     if not rows:
         return ""
-    row = max(rows, key=lambda item: item.row_index)
+    row = rows[-1]
     value = row.value
     if isinstance(value, dict) and "payload" in value:
         return str(value["payload"])

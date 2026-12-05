@@ -35,7 +35,11 @@ class MqttClientWrapper:
         self._mailbox_token: int | None = None
         self._client: mqtt.Client | None = None
         self._incoming: queue.Queue[tuple[str, str]] = queue.Queue()
+        # Requested filter vs broker-confirmed subscription. A clean reconnect
+        # clears the latter while the former survives for restore.
+        self._requested_topic: str | None = None
         self._subscribed_topic: str | None = None
+        self._subscribe_generation = 0
         self._listen_pump = PumpHandle()
         self._send_pump = PumpHandle()
         if self._sim:
@@ -56,6 +60,8 @@ class MqttClientWrapper:
                 None if password is None else str(password),
             )
         self._client.on_message = self._on_message
+        self._client.on_connect = self._on_connect
+        self._client.on_disconnect = self._on_disconnect
         keepalive = int(str(config.get("keepalive", 60)))
         self._client.connect(self._host, self._port, keepalive=keepalive)
         self._client.loop_start()
@@ -69,6 +75,47 @@ class MqttClientWrapper:
         topic = str(message.topic)
         payload = message.payload.decode("utf-8", errors="replace")
         self._incoming.put((topic, payload))
+
+    def _on_disconnect(
+        self,
+        _client: mqtt.Client,
+        _userdata: object,
+        _disconnect_flags: object,
+        _reason_code: object,
+        _properties: object,
+    ) -> None:
+        self._subscribed_topic = None
+
+    def _on_connect(
+        self,
+        _client: mqtt.Client,
+        _userdata: object,
+        connect_flags: object,
+        reason_code: object,
+        _properties: object,
+    ) -> None:
+        if self._client is None:
+            return
+        rc = getattr(reason_code, "value", reason_code)
+        if rc not in (0, mqtt.MQTT_ERR_SUCCESS):
+            return
+        session_present = bool(getattr(connect_flags, "session_present", False))
+        if session_present:
+            return
+        # Clean session: broker dropped prior subscriptions.
+        self._subscribed_topic = None
+        requested = self._requested_topic
+        if requested is None:
+            return
+        generation = self._subscribe_generation
+        result, _mid = self._client.subscribe(requested)
+        if result != mqtt.MQTT_ERR_SUCCESS:
+            _logger.warning("MQTT resubscribe failed with rc=%s", result)
+            return
+        if self._subscribe_generation != generation:
+            self._client.unsubscribe(requested)
+            return
+        self._subscribed_topic = requested
 
     def publish(self, topic: str, payload: str) -> None:
         if self._send_pump.running():
@@ -125,14 +172,20 @@ class MqttClientWrapper:
     def _ensure_subscribed(self, subscribe_topic: str) -> None:
         if self._client is None:
             raise RuntimeError("MQTT client is not connected")
+        self._requested_topic = subscribe_topic
         if self._subscribed_topic == subscribe_topic:
             return
+        self._subscribe_generation += 1
+        generation = self._subscribe_generation
         if self._subscribed_topic is not None:
             self._client.unsubscribe(self._subscribed_topic)
             self._subscribed_topic = None
         result, _mid = self._client.subscribe(subscribe_topic)
         if result != mqtt.MQTT_ERR_SUCCESS:
             raise RuntimeError(f"MQTT subscribe failed with rc={result}")
+        if self._subscribe_generation != generation:
+            self._client.unsubscribe(subscribe_topic)
+            return
         self._subscribed_topic = subscribe_topic
 
     def start_listen(self, on_message: Hook, topic: str | None = None) -> None:
@@ -170,6 +223,7 @@ class MqttClientWrapper:
             except Exception:
                 _logger.exception("Failed to close MQTT client")
             self._client = None
+            self._requested_topic = None
             self._subscribed_topic = None
 
 
