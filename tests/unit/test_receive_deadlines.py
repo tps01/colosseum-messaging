@@ -142,9 +142,24 @@ def test_zmq_sim_times_out_on_only_nonmatching_topics() -> None:
         sub.receive(timeout=0.2)
 
 
-def test_mqtt_subscribe_failure_clears_cached_unsubscribed_topic() -> None:
+def _mqtt_stub(paho) -> MqttClientWrapper:
     import queue
 
+    client = MqttClientWrapper.__new__(MqttClientWrapper)
+    client._sim = False
+    client._topic = "old"
+    client._mailbox_token = None
+    client._client = paho  # type: ignore[assignment]
+    client._incoming = queue.Queue()
+    client._requested_topic = None
+    client._subscribed_topic = None
+    client._subscribe_generation = 0
+    client._listen_pump = None  # type: ignore[assignment]
+    client._send_pump = None  # type: ignore[assignment]
+    return client
+
+
+def test_mqtt_subscribe_failure_clears_cached_unsubscribed_topic() -> None:
     import paho.mqtt.client as mqtt
 
     class _FakePaho:
@@ -169,18 +184,11 @@ def test_mqtt_subscribe_failure_clears_cached_unsubscribed_topic() -> None:
             error_on={"new"} if mode == "error_code" else None,
             raise_on={"new"} if mode == "exception" else None,
         )
-        client = MqttClientWrapper.__new__(MqttClientWrapper)
-        client._sim = False
-        client._topic = "old"
-        client._mailbox_token = None
-        client._client = paho  # type: ignore[assignment]
-        client._incoming = queue.Queue()
-        client._subscribed_topic = None
-        client._listen_pump = None  # type: ignore[assignment]
-        client._send_pump = None  # type: ignore[assignment]
+        client = _mqtt_stub(paho)
 
         client._ensure_subscribed("old")
         assert client._subscribed_topic == "old"
+        assert client._requested_topic == "old"
 
         with pytest.raises((RuntimeError, OSError)):
             client._ensure_subscribed("new")
@@ -194,3 +202,92 @@ def test_mqtt_subscribe_failure_clears_cached_unsubscribed_topic() -> None:
             ("subscribe", "new"),
             ("subscribe", "old"),
         ]
+
+
+def test_mqtt_clean_reconnect_restores_requested_subscription() -> None:
+    import paho.mqtt.client as mqtt
+
+    class _FakePaho:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str]] = []
+            self.broker_subs: set[str] = set()
+
+        def subscribe(self, topic: str) -> tuple[int, int]:
+            self.calls.append(("subscribe", topic))
+            self.broker_subs.add(topic)
+            return (mqtt.MQTT_ERR_SUCCESS, len(self.calls))
+
+        def unsubscribe(self, topic: str) -> tuple[int, int]:
+            self.calls.append(("unsubscribe", topic))
+            self.broker_subs.discard(topic)
+            return (mqtt.MQTT_ERR_SUCCESS, len(self.calls))
+
+    class _Flags:
+        session_present = False
+
+    paho = _FakePaho()
+    client = _mqtt_stub(paho)
+    client._ensure_subscribed("events/#")
+    assert paho.broker_subs == {"events/#"}
+
+    # Broker drops subscriptions on a clean reconnect while Colosseum still
+    # remembers the requested filter.
+    paho.broker_subs.clear()
+    client._on_disconnect(paho, None, None, None, None)
+    assert client._subscribed_topic is None
+    assert client._requested_topic == "events/#"
+
+    client._on_connect(paho, None, _Flags(), mqtt.MQTT_ERR_SUCCESS, None)
+    assert client._subscribed_topic == "events/#"
+    assert paho.broker_subs == {"events/#"}
+
+    client._incoming.put(("events/1", "alive"))
+    assert client._receive(timeout=0.2, topic="events/#") == {
+        "topic": "events/1",
+        "payload": "alive",
+    }
+    # Already restored; receive must not emit a second SUBSCRIBE.
+    assert paho.calls == [("subscribe", "events/#"), ("subscribe", "events/#")]
+
+
+def test_mqtt_reconnect_callback_yields_to_newer_topic_switch() -> None:
+    import paho.mqtt.client as mqtt
+
+    class _FakePaho:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str]] = []
+            self.broker_subs: set[str] = set()
+            self._on_subscribe = None
+
+        def subscribe(self, topic: str) -> tuple[int, int]:
+            self.calls.append(("subscribe", topic))
+            self.broker_subs.add(topic)
+            if self._on_subscribe is not None:
+                self._on_subscribe(topic)
+            return (mqtt.MQTT_ERR_SUCCESS, len(self.calls))
+
+        def unsubscribe(self, topic: str) -> tuple[int, int]:
+            self.calls.append(("unsubscribe", topic))
+            self.broker_subs.discard(topic)
+            return (mqtt.MQTT_ERR_SUCCESS, len(self.calls))
+
+    class _Flags:
+        session_present = False
+
+    paho = _FakePaho()
+    client = _mqtt_stub(paho)
+    client._ensure_subscribed("old")
+
+    def switch_during_resubscribe(topic: str) -> None:
+        if topic == "old":
+            client._ensure_subscribed("new")
+
+    paho.broker_subs.clear()
+    client._subscribed_topic = None
+    paho._on_subscribe = switch_during_resubscribe
+    client._on_connect(paho, None, _Flags(), mqtt.MQTT_ERR_SUCCESS, None)
+
+    assert client._requested_topic == "new"
+    assert client._subscribed_topic == "new"
+    assert paho.broker_subs == {"new"}
+    assert ("unsubscribe", "old") in paho.calls
