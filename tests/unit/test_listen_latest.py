@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import colosseum.context as context_module
 import pytest
 from colosseum.context import get_context, set_context
 from colosseum.database import MeasurementRow
 from colosseum_messaging._listen import make_handler, verify_recorded
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
