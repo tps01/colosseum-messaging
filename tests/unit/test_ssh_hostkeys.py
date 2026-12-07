@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import paramiko
 import pytest
+from colosseum_messaging.ssh import client as ssh_client
 from colosseum_messaging.ssh.client import SSHClientWrapper
 from nacl.signing import VerifyKey
 from paramiko.message import Message
@@ -91,9 +92,11 @@ def test_auth_none_rejects_mismatched_file_and_system_keys(
         _client()._require_known_host_key("bench.example", 22, presented)
 
 
-@pytest.mark.parametrize("store", ["system", "missing", "empty", "known", "other_host"])
+@pytest.mark.parametrize(
+    "store", ["system", "missing", "empty", "known", "other_host", "changed", "system_changed", "jump_changed"],
+)
 @pytest.mark.parametrize("port", [22, 2222])
-def test_auth_auto_reaches_login_for_known_and_new_hosts(
+def test_auth_auto_reaches_login_regardless_of_host_key(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     store: str,
@@ -103,7 +106,7 @@ def test_auth_auto_reaches_login_for_known_and_new_hosts(
 
     key = _public_host_key()
     host_id = "bench.example" if port == 22 else f"[bench.example]:{port}"
-    config = {
+    config: dict[str, object] = {
         "host": "bench.example",
         "port": port,
         "username": "u",
@@ -111,14 +114,29 @@ def test_auth_auto_reaches_login_for_known_and_new_hosts(
         "auth": "auto",
     }
     known_hosts = tmp_path / "ssh" / "known_hosts"
+    changed = store in {"changed", "system_changed", "jump_changed"}
+    previous = _public_host_key()
     if store != "system":
         if store != "missing":
             known_hosts.parent.mkdir()
             known_hosts.write_text("", encoding="utf-8")
         if store in ("known", "other_host"):
             _write_known_host(known_hosts, host_id if store == "known" else "other", key)
-        config["known_hosts"] = str(known_hosts)
-    monkeypatch.setattr(paramiko.SSHClient, "load_system_host_keys", lambda self: None)
+        if changed:
+            _write_known_host(known_hosts, host_id, previous)
+        if store == "jump_changed":
+            config.update(
+                jump_host="bench.example", jump_username="jump", jump_password="secret", jump_port=port,
+                jump_known_hosts=str(known_hosts),
+            )
+        elif store != "system_changed":
+            config["known_hosts"] = str(known_hosts)
+
+    def load_system_host_keys(self):
+        if store == "system_changed":
+            self._system_host_keys.load(str(known_hosts))
+
+    monkeypatch.setattr(paramiko.SSHClient, "load_system_host_keys", load_system_host_keys)
     # Exercise Paramiko's real host-key validation and policy dispatch without a network.
     transport = Mock(spec=paramiko.Transport)
     transport.gss_kex_used = False
@@ -128,16 +146,24 @@ def test_auth_auto_reaches_login_for_known_and_new_hosts(
     real_connect = paramiko.SSHClient.connect
 
     def connect(self, **kwargs):
-        real_connect(self, sock=Mock(), transport_factory=lambda *a, **kw: transport, **kwargs)
+        kwargs.setdefault("sock", Mock())
+        real_connect(self, transport_factory=lambda *a, **kw: transport, **kwargs)
 
     authenticate = Mock()
+    warn = Mock()
     monkeypatch.setattr(paramiko.SSHClient, "connect", connect)
     monkeypatch.setattr(paramiko.SSHClient, "_auth", authenticate)
-    client = SSHClientWrapper(config)
+    monkeypatch.setattr(ssh_client._logger, "warning", warn)
+    client = SSHClientWrapper(config, retries=1)
     try:
-        authenticate.assert_called_once()
+        assert authenticate.call_count == (2 if store == "jump_changed" else 1)
         assert authenticate.call_args.args[:2] == ("u", "password")
-        if store != "system":
+        if changed:
+            assert paramiko.HostKeys(str(known_hosts)).check(host_id, previous)
+            warn.assert_called_once()
+            message, *values = warn.call_args.args
+            assert f"SSH host key changed for {host_id}" in message % tuple(values)
+        elif store != "system":
             assert paramiko.HostKeys(str(known_hosts)).check(host_id, key)
         else:
             assert client._require_client().get_host_keys().check(host_id, key)

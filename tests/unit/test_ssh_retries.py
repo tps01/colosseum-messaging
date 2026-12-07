@@ -157,7 +157,8 @@ def test_jump_id_uses_the_referenced_ssh_row(tmp_path, clients, override):
         assert jump_args["username"] == "jump-user"
         assert jump_args["password"] == "jump-secret"
         assert jump_args["port"] == (2223 if override else 2222)
-        jump.load_host_keys.assert_called_once_with(str(override_keys if override else referenced_keys))
+        policy, = jump.set_missing_host_key_policy.call_args.args
+        assert policy.known_hosts == (override_keys if override else referenced_keys)
         endpoint_args = endpoint.connect.call_args.kwargs
         assert endpoint_args["hostname"] == "bench.example"
         assert endpoint_args["password"] == "secret"
