@@ -63,7 +63,8 @@ def request(
     """Send an HTTP request and record status code plus body.
 
     :param http_id: Configured ``messaging.http`` id from bench TOML.
-    :param method: HTTP method (GET, POST, PUT, DELETE, ...).
+    :param method: HTTP method string (for example ``GET``, ``POST``, ``PUT``, ``PATCH``,
+        ``DELETE``, or ``HEAD``).
     :param path: Path relative to configured ``base_url``.
     :param key: Unique measurement key within domain ``messaging``.
     :param json: Optional JSON-serializable body.

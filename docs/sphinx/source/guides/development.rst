@@ -16,5 +16,6 @@ cover. It does not write the database; pass an ``on_message`` that does::
    pump.stop()
 
 
-Run ``python -m pytest`` from the repository root after changes. The standard
-install includes the driver and test dependencies; see the README for setup.
+Install developer dependencies with ``pip install -r requirements.txt`` (the
+release wheel does not include pytest). Run ``python -m pytest`` from the
+repository root after changes.

@@ -31,10 +31,6 @@ API_MODULES: tuple[tuple[str, str, str], ...] = (
 # Optional single-function pages: (rst_stem, "module:qualname", displayed name)
 API_FUNCTIONS: tuple[tuple[str, str, str], ...] = ()
 GUIDES: tuple[str, ...] = (
-    "docs/sphinx/source/guides/http.rst",
-    "docs/sphinx/source/guides/pubsub.rst",
-    "docs/sphinx/source/guides/ssh.rst",
-    "docs/sphinx/source/guides/transfers.rst",
     "docs/sphinx/source/guides/development.rst",
     "docs/sphinx/source/guides/api_conventions.rst",
     "docs/sphinx/source/guides/getting_started.rst",

@@ -12,22 +12,36 @@ API reference (GitHub Pages): <https://tps01.github.io/colosseum-messaging/>
 [Framework hub](https://tps01.github.io/colosseum-core/)
 
 First-party Colosseum plugin providing `col.messaging.*` (HTTP, Redis, ZMQ,
-MQTT, SSH, SCP).
+MQTT, SSH, SCP) in one wheel.
 
 ## Install
 
 Download the wheel from [GitHub Releases](https://github.com/tps01/colosseum-messaging/releases)
-and install it in the same environment as core. Replace `<version>` with
-the downloaded filename. For development, use
+and install it in the same environment as core. Replace `<version>` with the
+version number in the downloaded filename. For development, use
 `python -m pip install -r requirements.txt`.
 
 ```bash
 python -m pip install "./colosseum_messaging-<version>-py3-none-any.whl"
 ```
 
-This installs the complete plugin (HTTP via stdlib, Redis, ZMQ, MQTT, SSH, and
-SCP). It requires `colosseum-core` `>=0.18,<0.19` and registers the `messaging`
+This requires `colosseum-core` `>=0.18,<0.19` and registers the `messaging`
 namespace through the `colosseum.plugins` entry point.
+
+## Usage
+
+```python
+import colosseum as col
+
+def main() -> None:
+    col.messaging.http.get(http_id=1, path="/health", key="health")
+    col.messaging.http.verify_status(key="health", expected=200)
+```
+
+See [Getting started](https://tps01.github.io/colosseum-messaging/guides/getting_started.html)
+for config and SSH.
+
+## License
 
 HTTP uses the Python standard library (`http.client`) so the default install
 stays on the project license allowlist. Third-party clients: `redis` (MIT),
