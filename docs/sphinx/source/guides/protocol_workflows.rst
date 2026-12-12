@@ -68,12 +68,17 @@ the calls for a single message.
 Establish readiness before testing delivery
 -------------------------------------------
 
-MQTT's ``listen`` starts a worker; its return is not a SUBACK barrier. With a live broker configured as in
+MQTT's ``listen`` starts a worker; its return is not a SUBACK barrier.
+
+**MQTT readiness** (imports: ``time``, ``Event`` from ``threading``,
+``colosseum as col``). With a live broker configured as in
 :ref:`mqtt-subscription`, use a probe topic included by the listener,
 confirm a probe was received, and only then stimulate the DUT::
 
    import time
    from threading import Event
+
+   import colosseum as col
 
    ready = Event()
    def on_probe(message):
@@ -98,8 +103,14 @@ This is a live-fixture recipe, not a simulated guarantee of broker timing.
 Do not count probe traffic as DUT acceptance evidence. For a real DUT listener,
 use a separate readiness topic/connection or distinguish probe payloads.
 
-For ZMQ, configure the PUB/SUB rows in :ref:`zmq-subscription`. In another procedure with ``time``
-and ``Event`` imported, demonstrate the subscription before a one-shot stimulus::
+**ZMQ readiness** (same imports). Configure the PUB/SUB rows in
+:ref:`zmq-subscription`, then demonstrate the subscription before a one-shot
+stimulus::
+
+   import time
+   from threading import Event
+
+   import colosseum as col
 
    ready = Event()
    def on_probe(message):
