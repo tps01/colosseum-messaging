@@ -13,9 +13,9 @@ Verification FAIL/ERROR/BLOCKED outcomes are recorded without aborting later
 steps. ``optional=True`` excludes an outcome from the aggregate verdict; it
 does not make a later dependent verification optional.
 
-Keep measurement keys distinct for separate facts. Instrument IDs and channels
-do not distinguish measurements with the same domain, command, key, and row
-index. See `evidence and verification <https://tps01.github.io/colosseum-core/guides/measurements_verifications.html>`__
+Keep measurement keys distinct for separate facts. Connection ids are call
+arguments; they are not part of the evidence key. See
+`evidence and verification <https://tps01.github.io/colosseum-core/guides/measurements_verifications.html>`__
 for lookup rules and complete failure examples.
 
 The plugin uses Colosseum's standard run artifacts. See the
