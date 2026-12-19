@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, cast
 
 from colosseum.context import get_context
@@ -8,12 +7,11 @@ from colosseum.decorators import (
     VerificationResult,
     command,
     measurement,
-    missing_measurement_result,
     verification,
 )
 from colosseum.logging import get_logger
 
-from colosseum_messaging._listen import drain_writes, make_handler, verify_recorded
+from colosseum_messaging._listen import make_handler, match_payload, stop_client_listen, verify_recorded
 from colosseum_messaging.connections import get_zmq_client
 
 if TYPE_CHECKING:
@@ -83,17 +81,11 @@ def verify_payload_match(
         actual value when available.
     """
     _logger.info("Verifying ZMQ payload for key %s", key)
-    value = _lookup_payload(key, ("zmq.receive",))
-    if value is None:
-        return missing_measurement_result(key=key, optional=optional)
-    payload = str(value["payload"]) if isinstance(value, dict) and "payload" in value else str(value)
-    if re.search(pattern, payload):
-        return VerificationResult(status="PASS", message="", optional=optional, actual=payload)
-    return VerificationResult(
-        status="FAIL",
-        message=f"pattern {pattern!r} not found in {payload!r}",
+    return match_payload(
+        _lookup_payload(key, ("zmq.receive",)),
+        key=key,
+        pattern=pattern,
         optional=optional,
-        actual=payload,
     )
 
 
@@ -150,8 +142,7 @@ def stop_listen(*, zmq_id: int, key: str = "") -> None:
     """
     _ = key
     _logger.info("Stopping ZMQ listen on %s", zmq_id)
-    get_zmq_client(zmq_id).stop_listen()
-    drain_writes()
+    stop_client_listen(get_zmq_client(zmq_id))
 
 
 @verification

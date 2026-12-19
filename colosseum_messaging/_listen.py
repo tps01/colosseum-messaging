@@ -15,6 +15,10 @@ _logger = get_logger("colosseum.messaging.listen")
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from typing import Protocol
+
+    class _ListenClient(Protocol):
+        def stop_listen(self) -> None: ...
 
 _DOMAIN = "messaging"
 _DEVICE_STATUSES = frozenset({"PASS", "FAIL"})
@@ -76,6 +80,33 @@ def drain_writes() -> None:
         return
     if ctx.db.is_initialized():
         ctx.db.drain()
+
+
+def stop_client_listen(client: _ListenClient) -> None:
+    """Stop a transport listen thread and drain measurement writes."""
+    client.stop_listen()
+    drain_writes()
+
+
+def match_payload(
+    value: object | None,
+    *,
+    key: str,
+    pattern: str,
+    optional: bool,
+) -> VerificationResult:
+    """Judge a recorded receive payload against a regular expression."""
+    if value is None:
+        return missing_measurement_result(key=key, optional=optional)
+    payload = str(value["payload"]) if isinstance(value, dict) and "payload" in value else str(value)
+    if re.search(pattern, payload):
+        return VerificationResult(status="PASS", message="", optional=optional, actual=payload)
+    return VerificationResult(
+        status="FAIL",
+        message=f"pattern {pattern!r} not found in {payload!r}",
+        optional=optional,
+        actual=payload,
+    )
 
 
 def verify_recorded(

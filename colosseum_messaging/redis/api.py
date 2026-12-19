@@ -13,7 +13,7 @@ from colosseum.decorators import (
 )
 from colosseum.logging import get_logger
 
-from colosseum_messaging._listen import drain_writes, make_handler, verify_recorded
+from colosseum_messaging._listen import make_handler, stop_client_listen, verify_recorded
 from colosseum_messaging.connections import get_redis_client
 
 if TYPE_CHECKING:
@@ -176,8 +176,7 @@ def stop_listen(*, redis_id: int, key: str = "") -> None:
     """
     _ = key
     _logger.info("Stopping Redis listen on %s", redis_id)
-    get_redis_client(redis_id).stop_listen()
-    drain_writes()
+    stop_client_listen(get_redis_client(redis_id))
 
 
 @verification
