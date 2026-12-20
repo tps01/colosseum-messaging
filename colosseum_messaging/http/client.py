@@ -274,7 +274,7 @@ def _finalize_response(
     return {
         "status_code": status_code,
         "body": text,
-        "headers": _header_map(header_pairs),
+        "headers": dict(header_pairs),
     }
 
 
@@ -293,10 +293,6 @@ def _origin(url: str) -> tuple[str, str, int]:
 
 def _headers_without(headers: Mapping[str, str], names: frozenset[str]) -> dict[str, str]:
     return {name: value for name, value in headers.items() if name.lower() not in names}
-
-
-def _header_map(pairs: list[tuple[str, str]]) -> dict[str, str]:
-    return dict(pairs)
 
 
 def _require_http_url(url: str) -> SplitResult:
