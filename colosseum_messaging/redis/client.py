@@ -148,7 +148,7 @@ class RedisClientWrapper:
             self._subscribed_channel = None
         pubsub = cast(
             "_RedisPubSub",
-            self._client.pubsub(  # type: ignore[no-untyped-call]
+            self._client.pubsub(  # type: ignore[no-untyped-call, unused-ignore]  # untyped before redis 8.2
                 ignore_subscribe_messages=True,
             ),
         )
