@@ -43,11 +43,9 @@ for config and SSH.
 
 ## License
 
-HTTP uses the Python standard library (`http.client`) so the default install
-stays on the project license allowlist. Third-party clients: `redis` (MIT),
-`pyzmq` (BSD-3; bundled libzmq is LGPL unmodified), `paho-mqtt` under
-**EDL-1.0** (BSD-3 equivalent; dual-licensed EPL-2.0 OR EDL-1.0), and
-`paramiko` and `scp` (LGPL unmodified).
+HTTP uses the Python standard library (`http.client`). Third-party clients:
+`redis` (MIT), `pyzmq` (BSD-3; bundled libzmq is LGPL), `paho-mqtt` (EDL-1.0,
+dual-licensed EPL-2.0 OR EDL-1.0), and `paramiko` and `scp` (LGPL).
 
 ## Results
 
