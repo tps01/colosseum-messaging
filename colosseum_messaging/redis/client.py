@@ -145,15 +145,24 @@ class RedisClientWrapper:
             except Exception:
                 _logger.exception("Failed to close Redis pubsub before resubscribe")
             self._pubsub = None
-        self._pubsub = cast(
+            self._subscribed_channel = None
+        pubsub = cast(
             "_RedisPubSub",
             self._client.pubsub(  # type: ignore[no-untyped-call]
                 ignore_subscribe_messages=True,
             ),
         )
-        self._pubsub.subscribe(channel)
+        try:
+            pubsub.subscribe(channel)
+        except Exception:
+            try:
+                pubsub.close()
+            except Exception:
+                _logger.exception("Failed to close Redis pubsub after subscribe failure")
+            raise
+        self._pubsub = pubsub
         self._subscribed_channel = channel
-        return self._pubsub
+        return pubsub
 
     def start_listen(self, channel: str, on_message: Hook) -> None:
         def poll(timeout: float) -> dict[str, str] | None:
