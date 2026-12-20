@@ -101,6 +101,41 @@ def test_redis_receive_accepts_message_near_the_deadline(monkeypatch: pytest.Mon
     assert pubsub.requested[1] == pytest.approx(0.15, abs=0.02)
 
 
+def test_redis_subscribe_failure_does_not_leave_stale_channel_cache() -> None:
+    class _Pub:
+        def __init__(self, fail_on: str | None = None) -> None:
+            self.fail_on = fail_on
+            self.subscribed: list[str] = []
+            self.closed = False
+
+        def subscribe(self, channel: str) -> None:
+            if channel == self.fail_on:
+                raise OSError("broker reset")
+            self.subscribed.append(channel)
+
+        def close(self) -> None:
+            self.closed = True
+
+    pubs = [_Pub(), _Pub(fail_on="new"), _Pub()]
+
+    class _Conn:
+        def pubsub(self, *, ignore_subscribe_messages: bool = True) -> _Pub:
+            return pubs.pop(0)
+
+    client = RedisClientWrapper.__new__(RedisClientWrapper)
+    client._client = _Conn()
+    client._pubsub = None
+    client._subscribed_channel = None
+    first = client._ensure_pubsub("old")
+    with pytest.raises(OSError):
+        client._ensure_pubsub("new")
+    assert first.closed
+    assert client._pubsub is None
+    assert client._subscribed_channel is None
+    restored = client._ensure_pubsub("old")
+    assert restored.subscribed == ["old"]
+
+
 def test_mqtt_sim_uses_configured_topic_when_override_is_omitted() -> None:
     client = MqttClientWrapper(
         {"host": "wanted.invalid", "port": 1883, "topic": "wanted/#", "driver": "sim"},
