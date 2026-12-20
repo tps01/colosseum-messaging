@@ -3,7 +3,8 @@
 
 On a version tag publish (``refs/tags/v*``), pick the newest published core
 release tag that satisfies this package's ``colosseum-core`` requirement.
-Otherwise print ``develop`` (workflow_dispatch / branch builds).
+Otherwise print ``develop`` (workflow_dispatch / branch builds). ``--lowest``
+prints the oldest satisfying release tag so CI can test the declared floor.
 
 Usage (from a plugin repo root)::
 
@@ -81,7 +82,7 @@ def _list_core_tags() -> list[str]:
     return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
 
 
-def _newest_satisfying_tag(tags: list[str], specifier: str) -> str:
+def _newest_satisfying_tag(tags: list[str], specifier: str, *, lowest: bool = False) -> str:
     if SpecifierSet is None or Version is None:
         raise SystemExit("packaging is required (install pip/packaging)")
     spec = SpecifierSet(specifier)
@@ -101,7 +102,7 @@ def _newest_satisfying_tag(tags: list[str], specifier: str) -> str:
             f"No tps01/colosseum-core release tag satisfies {specifier!r} (saw {len(tags)} tags)",
         )
     candidates.sort(key=lambda item: item[0])
-    return candidates[-1][1]
+    return candidates[0 if lowest else -1][1]
 
 
 def resolve_core_ref(
@@ -109,13 +110,14 @@ def resolve_core_ref(
     github_ref: str,
     pyproject: Path,
     tags: list[str] | None = None,
+    lowest: bool = False,
 ) -> str:
     """Return core checkout ref for the current workflow context."""
-    if not _is_version_tag_ref(github_ref):
+    if not lowest and not _is_version_tag_ref(github_ref):
         return "develop"
     specifier = _read_core_specifier(pyproject)
     tag_list = tags if tags is not None else _list_core_tags()
-    return _newest_satisfying_tag(tag_list, specifier)
+    return _newest_satisfying_tag(tag_list, specifier, lowest=lowest)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -131,12 +133,17 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Plugin pyproject.toml (default: <repo>/pyproject.toml)",
     )
+    parser.add_argument(
+        "--lowest",
+        action="store_true",
+        help="Print the oldest release tag satisfying the requirement (for floor tests)",
+    )
     args = parser.parse_args(argv)
     root = _repo_root()
     pyproject = (args.pyproject or (root / "pyproject.toml")).resolve()
     if not pyproject.is_file():
         raise SystemExit(f"Missing pyproject: {pyproject}")
-    print(resolve_core_ref(github_ref=args.github_ref, pyproject=pyproject))
+    print(resolve_core_ref(github_ref=args.github_ref, pyproject=pyproject, lowest=args.lowest))
     return 0
 
 
