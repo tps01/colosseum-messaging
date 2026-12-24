@@ -149,7 +149,7 @@ class MqttClientWrapper:
             return sim_receive_matching(
                 self._mailbox_token,
                 timeout,
-                matches=lambda msg_topic, _payload: _topic_matches(subscribe_topic, msg_topic),
+                matches=lambda msg_topic, _payload: mqtt.topic_matches_sub(subscribe_topic, msg_topic),
                 timeout_message=timeout_message,
             )
 
@@ -164,7 +164,7 @@ class MqttClientWrapper:
         msg_topic, payload = deadline_poll(
             timeout,
             poll=poll,
-            accept=lambda item: _topic_matches(subscribe_topic, item[0]),
+            accept=lambda item: mqtt.topic_matches_sub(subscribe_topic, item[0]),
             timeout_message=timeout_message,
         )
         return {"topic": msg_topic, "payload": payload}
@@ -225,7 +225,3 @@ class MqttClientWrapper:
             self._client = None
             self._requested_topic = None
             self._subscribed_topic = None
-
-
-def _topic_matches(filter_topic: str, message_topic: str) -> bool:
-    return mqtt.topic_matches_sub(filter_topic, message_topic)

@@ -31,13 +31,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Install
         working-directory: colosseum-messaging
         run: |
-          python -m pip install -U pip
-          python -m pip install -e ../colosseum-core
-          python -m pip install -r requirements.txt
+          uv pip install --system -e ../colosseum-core -r requirements.txt
       - name: Test
         working-directory: colosseum-messaging
         run: python -m pytest -q
@@ -76,15 +74,49 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Install
         working-directory: colosseum-messaging
         run: |
           sudo apt-get update
           sudo apt-get install -y pandoc
-          python -m pip install -U pip
-          python -m pip install "sphinx>=7.0,<9"
-          python -m pip install -e ../colosseum-core
-          python -m pip install -r requirements.txt
+          uv pip install --system "sphinx>=7.0,<9" -e ../colosseum-core -r requirements.txt
       - name: Build documentation
         working-directory: colosseum-messaging
         run: python scripts/build_pages.py
+
+  # Install the lowest versions every direct dependency allows (core at its oldest allowed
+  # release) on the minimum Python; the test job above covers the newest allowed versions.
+  lowest:
+    name: pytest at lowest direct dependencies (py3.9)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: colosseum-messaging
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.9"
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Resolve the oldest allowed core release
+        id: core
+        working-directory: colosseum-messaging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          uv pip install --system packaging
+          echo "ref=$(python scripts/ci/resolve_core_ref.py --lowest)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: tps01/colosseum-core
+          ref: ${{ steps.core.outputs.ref }}
+          path: colosseum-core
+      - name: Install dependency floors, then test tools
+        working-directory: colosseum-messaging
+        run: |
+          uv pip install --system --resolution lowest-direct -e . -e ../colosseum-core
+          uv pip install --system -e ../colosseum-core -r requirements.txt
+          uv pip list --system
+      - name: Test
+        working-directory: colosseum-messaging
+        run: python -m pytest -q

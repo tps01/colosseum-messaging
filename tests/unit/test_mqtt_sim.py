@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import paho.mqtt.client as mqtt
 import pytest
-from colosseum_messaging.mqtt.client import MqttClientWrapper, _topic_matches
+from colosseum_messaging.mqtt.client import MqttClientWrapper
 
 
 def test_sim_publish_receive_roundtrip() -> None:
@@ -16,23 +17,23 @@ def test_sim_publish_receive_roundtrip() -> None:
 
 
 def test_hash_does_not_match_reserved_dollar_topic() -> None:
-    assert _topic_matches("#", "$SYS/status") is False
+    assert mqtt.topic_matches_sub("#", "$SYS/status") is False
 
 
 def test_plus_does_not_match_reserved_dollar_topic() -> None:
-    assert _topic_matches("+/status", "$SYS/status") is False
+    assert mqtt.topic_matches_sub("+/status", "$SYS/status") is False
 
 
 def test_explicit_dollar_subscription_still_matches() -> None:
-    assert _topic_matches("$SYS/#", "$SYS/status") is True
+    assert mqtt.topic_matches_sub("$SYS/#", "$SYS/status") is True
 
 
 def test_hash_still_matches_normal_topic() -> None:
-    assert _topic_matches("#", "device/cmd") is True
+    assert mqtt.topic_matches_sub("#", "device/cmd") is True
 
 
 def test_plus_still_matches_normal_topic() -> None:
-    assert _topic_matches("+/status", "device/status") is True
+    assert mqtt.topic_matches_sub("+/status", "device/status") is True
 
 
 def test_sim_receive_skips_reserved_dollar_topics_for_hash() -> None:
