@@ -25,7 +25,7 @@ version number in the downloaded filename. For development, use
 python -m pip install "./colosseum_messaging-<version>-py3-none-any.whl"
 ```
 
-This requires `colosseum-core` `>=0.18,<0.19` and registers the `messaging`
+This requires `colosseum-core` `>=0.18.2` and registers the `messaging`
 namespace through the `colosseum.plugins` entry point.
 
 ## Usage
